@@ -657,18 +657,34 @@ function jigPath(id, cols, rows, size, pad, ed){
 function puzFit(z){
   const avail = Math.min($app.clientWidth||360, 480);
   const maxCell = Math.max(36, Math.floor((avail - JIG_INSET*2) / z.cols));
-  const budget = Math.max(320, (window.innerHeight||700) - 170);
+  const vh = (window.visualViewport && window.visualViewport.height) || window.innerHeight || 700;
+  // Space above the board (header, section bar, counter) and below the tray, measured when the puzzle is already on screen.
+  const boardEl = $('pzboard'), trayEl = $('pztray');
+  let above = 182, below = 40;
+  if(boardEl && trayEl && !z.done){
+    above = Math.max(0, boardEl.getBoundingClientRect().top + window.scrollY);
+    const pcs = [...trayEl.querySelectorAll('.pzpiece')].map(p=>p.getBoundingClientRect().bottom);
+    below = Math.max(16, trayEl.getBoundingClientRect().bottom - (pcs.length ? Math.max(...pcs) : trayEl.getBoundingClientRect().top) + 12);
+  }
+  const budget = Math.max(260, vh - above - below - 6);
   const gap = 3;
+  let trayScale = JIG_TRAY;
   const fits = c => {
-    const pad = Math.round(c*JIG_PAD), tray = Math.round((c+pad*2)*JIG_TRAY);
+    const pad = Math.round(c*JIG_PAD), tray = Math.round((c+pad*2)*trayScale);
     const per = Math.max(1, Math.floor((avail - 16 + gap) / (tray + gap)));
     const trows = Math.ceil(24 / per);
     return z.rows*c + JIG_INSET*2 + 36 + trows*tray + Math.max(0, trows-1)*gap + 16;
   };
-  let cell = maxCell, floor = Math.max(36, Math.round(maxCell*0.82));
-  while(cell>floor && fits(cell)>budget) cell--;
+  // Shrink the tray pieces first (down to 45% of a board piece), then the board, so all 24 tray pieces fit on screen without scrolling.
+  let cell = maxCell;
+  const floor = Math.max(30, Math.round(maxCell*0.6));
+  while(fits(cell) > budget){
+    if(trayScale > 0.45){ trayScale = Math.max(0.45, trayScale - 0.02); continue; }
+    if(cell > floor){ cell--; trayScale = JIG_TRAY; continue; }
+    break;
+  }
   const pad = Math.round(cell*JIG_PAD);
-  return {cell, pad, bw:cell*z.cols, bh:cell*z.rows, inset:JIG_INSET};
+  return {cell, pad, bw:cell*z.cols, bh:cell*z.rows, inset:JIG_INSET, trayScale};
 }
 function wipeCanvas(c){
   if(!c) return;
@@ -725,7 +741,7 @@ function puzHome(){
   const mine = zs.filter(z=>z.bySlot===me).reverse().slice(0,8);
   const stat = z => { const p = R['qm:zp:'+z.id]; return p ? (p.st==='solved' ? th('puzStatusSolved',{who:ot,moves:p.moves,time:fmtTime(p.ms)}) : th('puzStatusLeft',{who:ot})) : th('puzStatusWait',{who:ot}); };
   $app.innerHTML = `${head('puz')}
-  <div class="card"><div class="flag" style="margin:0">${th('puzIntro',{other:ot})}</div></div>
+  <div class="card"><div class="flag" style="margin:0">${incoming.length ? th('puzIntroRecv',{me:ME(),by:ot}) : th('puzIntro',{other:ot})}</div></div>
   ${incoming.map(z=>`<div class="card todo"><div class="t">${th('puzIncoming',{by:nameOf(z.bySlot)})}</div><div style="margin-top:10px"><button data-pz="${z.id}">${esc(t('puzSolve'))}</button></div><div style="margin-top:8px">${reportBtn('puzzle',z.id)}</div></div>`).join('')}
   <div class="stack"><button id="pznew">${th('puzMake',{other:ot})}</button></div>
   ${mine.length?`<div class="card" style="margin-top:14px"><h2>${esc(t('puzYours'))}</h2>${mine.map(z=>`<div class="item"><div><div class="s" data-priv="1">${esc(imgDeleted(z.id)?t('imgDeleted'):t('privAttached'))}</div><div class="s">${stat(z)}</div>${senderDeleteBtn(z.id,z.bySlot)}</div>${puzDone(z)||imgDeleted(z.id)?'':`<button class="small" data-mypz="${z.id}">${esc(t('viewPic'))}</button>`}</div>`).join('')}</div>`:''}
@@ -870,7 +886,7 @@ async function startPuzzle(id){
 }
 function renderPuz(){
   const z = PZ; if(!z) return;
-  const m = puzFit(z); z.cell = m.cell; z.pad = m.pad; z.bw = m.bw; z.bh = m.bh; z.inset = m.inset;
+  const m = puzFit(z); z.cell = m.cell; z.trayScale = m.trayScale; z.pad = m.pad; z.bw = m.bw; z.bh = m.bh; z.inset = m.inset;
   if(z.source && z.pieces && z.pieces.length && !z.done){
     z.paths = z.pieces.map((_, id)=>jigPath(id, z.cols, z.rows, z.cell, z.pad, z.edges));
     z.pieces.forEach((c, id)=>{ if(c) paintJigPiece(c, z.source, id, z.cols, z.rows, z.cell, z.pad, z.paths[id]); });
@@ -882,6 +898,8 @@ function renderPuz(){
     <div id="pztray" class="pztray"></div><div id="pzmsg" class="msg ok" style="display:none"></div></div>
     <p class="center">${reportBtn('puzzle',z.id)}</p><p class="fine">${esc(t('infoDisclaimer'))}</p>`;
   status(); bindReport(); layoutPuz();
+  if(!z.done && !z.refit){ z.refit = true; const m2 = puzFit(z); if(m2.cell!==z.cell || Math.abs((m2.trayScale||0)-(z.trayScale||0))>0.001){ renderPuz(); return; } }
+  if(!z.done && !z.resizeBound){ z.resizeBound = true; const onrs = () => { if(PZ!==z || z.done){ window.removeEventListener('resize', onrs); return; } z.refit = false; renderPuz(); }; window.addEventListener('resize', onrs); }
 }
 function showSolved(z){
   const board = $('pzboard'); if(!board) return;
@@ -906,7 +924,7 @@ function layoutPuz(){
     if(msg){ msg.style.display = ''; msg.textContent = t('puzSolved',{moves:z.moves, time:fmtTime(z.ms)}); }
     showSolved(z); return;
   }
-  const box = z.cell + z.pad*2, trayBox = Math.round(box * JIG_TRAY);
+  const box = z.cell + z.pad*2, trayBox = Math.round(box * (z.trayScale || JIG_TRAY));
   const svg = $('pzout');
   if(svg){ svg.replaceChildren();
     const add = (i, bad) => {
@@ -953,7 +971,7 @@ function onJigDown(e){
   const wrap = e.currentTarget, id = +wrap.dataset.p;
   if(!z.pieces[id] || z.placed[id]) return;
   if(e.cancelable) e.preventDefault();
-  const box = z.cell + z.pad*2, lift = e.pointerType==='touch' ? z.cell*0.7 : 0;
+  const box = z.cell + z.pad*2, lift = 0;   // the dragged piece follows the finger/pointer directly; drop target is where the piece is drawn
   const ghost = document.createElement('canvas'); ghost.className = 'pzp pzdrag';
   ghost.width = z.pieces[id].width; ghost.height = z.pieces[id].height;
   ghost.getContext('2d').drawImage(z.pieces[id], 0, 0); jigGuards(ghost);
