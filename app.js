@@ -1,5 +1,8 @@
 /* Branded link: https://lydiard65-sys.github.io/qyz4u/ (same quiz also at /q/ and /quiz/names/) */
 const SHARE_URL = 'https://lydiard65-sys.github.io/qyz4u/';
+/* Free preview build: set window.QYZ4U_FREE_PREVIEW = true (preview index.html only) to hide Plans/unlock-code screens and links. Off by default. */
+const FREE_PREVIEW = window.QYZ4U_FREE_PREVIEW === true;
+if(FREE_PREVIEW){ const hideFootPlans = () => { const a = document.querySelector('#foot a[href="#/plans"]'); if(a) a.remove(); }; hideFootPlans(); document.addEventListener('DOMContentLoaded', hideFootPlans); }
 "use strict";
 /* Quiz Me ♥
    Pairing: the 8-character code is the only shared secret. PBKDF2 stretches that code into
@@ -1212,7 +1215,7 @@ function showInfo(){
   const m = document.createElement('div'); m.className = 'modal'; m.id = 'infosheet';
   m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h2>${esc(t('infoTitle'))}</h2><p class="sub">${esc(t('infoAbout'))}</p>
     <h2 style="font-size:16px">🔒 ${esc(t('infoPrivTitle'))}</h2><p class="sub" id="disclaimer">${esc(t('infoDisclaimer'))}</p>
-    <p class="fine"><a href="#/plans">${esc(t('navPlans'))}</a> · <a href="#/unlock">${esc(t('unlockHave'))}</a> · <a href="#/privacy">${esc(t('navPrivacy'))}</a> · <a href="#/terms">${esc(t('navTerms'))}</a></p>
+    <p class="fine">${FREE_PREVIEW ? '' : `<a href="#/plans">${esc(t('navPlans'))}</a> · <a href="#/unlock">${esc(t('unlockHave'))}</a> · `}<a href="#/privacy">${esc(t('navPrivacy'))}</a> · <a href="#/terms">${esc(t('navTerms'))}</a></p>
     <button class="sec" id="infoclose">${esc(t('close'))}</button></div>`;
   document.body.appendChild(m);
   m.querySelector('#infoclose').onclick = () => m.remove();
@@ -1332,9 +1335,9 @@ function startView(){
       <p class="fine"><a href="#/terms">${esc(t('navTerms'))}</a> · <a href="#/privacy">${esc(t('navPrivacy'))}</a></p>`}
     <div class="stack">
       <button id="startgo" ${!paired && (!ok || adultDeclined()) ? 'disabled' : ''}>${esc(paired ? t('continueGames') : t('startCta'))}</button>
-      <a class="btn sec" href="#/plans">${esc(t('startPlans'))}</a>
+      ${FREE_PREVIEW ? '' : `<a class="btn sec" href="#/plans">${esc(t('startPlans'))}</a>`}
     </div>
-    <p class="fine center">${esc(t('startFreeNote'))}</p>
+    ${FREE_PREVIEW ? '' : `<p class="fine center">${esc(t('startFreeNote'))}</p>`}
     <h2>${esc(t('startHow'))}</h2>
     <div class="card">${steps.map((s,i)=>`<div class="step"><span class="num">${i+1}</span><span><b>${esc(t(s[0]))}</b><span class="ds">${esc(t(s[1]))}</span></span></div>`).join('')}</div>
     <p class="fine">${esc(t('pairWarnNow'))}</p>
@@ -1480,8 +1483,9 @@ async function route(soft){
   if(PZ && h!=='/puz/play/'+PZ.id) clearPuzzle();       // leaving the results screen removes the private image from memory and DOM
   if(h==='/privacy') return legalPage('privacy','privacyTitle',PRIVACY);
   if(h==='/terms') return legalPage('terms','termsTitle',TERMS);
-  if(h==='/plans') return plansPage();
+  if(h==='/plans'){ if(FREE_PREVIEW){ location.replace(location.pathname+location.search+'#/'); return; } return plansPage(); }
   if(h==='/age') return ageView();
+  if(FREE_PREVIEW && (h==='/unlock' || h.startsWith('/unlock/'))){ location.replace(location.pathname+location.search+'#/'); return; }
   if(h==='/unlock' || h.startsWith('/unlock/')) return unlockView(decodeURIComponent(h.slice(8)));
   const rawJoin = readJoin();
   if(rawJoin && codeOk(normCode(rawJoin))){
